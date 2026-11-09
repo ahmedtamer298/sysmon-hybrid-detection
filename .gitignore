@@ -1,0 +1,35 @@
+
+# Python virtual environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs and exported Sysmon events
+*.log
+*.evtx
+
+# Generated datasets and models
+data/raw/
+data/processed/
+models/
+*.joblib
+*.pkl
+
+# Editor and operating system files
+.vscode/
+.DS_Store
+Thumbs.db

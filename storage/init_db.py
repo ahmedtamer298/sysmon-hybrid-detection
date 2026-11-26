@@ -3,87 +3,121 @@ from pathlib import Path
 import sqlite3
 
 
-# 1. Define project paths
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 SCHEMA_FILE = PROJECT_ROOT / "storage" / "schema.sql"
-
 DATABASE_FILE = PROJECT_ROOT / "data" / "sysmon.db"
+
+SUPPORTED_VERSIONS = (1, 2)
 
 
 def main():
 
-    # 2. Check that the SQL schema exists
-    if not SCHEMA_FILE.is_file():
-        print("ERROR: schema.sql not found!")
-        print("Expected:", SCHEMA_FILE)
-        return
-
-    # 3. Ensure the data folder exists
     DATABASE_FILE.parent.mkdir(parents=True, exist_ok=True)
 
-    print("Initializing Sysmon SQLite database...")
-
-    # 4. Connect to the database
     connection = sqlite3.connect(DATABASE_FILE)
 
     try:
-        # 5. Enable foreign key enforcement
         connection.execute("PRAGMA foreign_keys = ON")
 
-        # 6. Execute the SQL schema
-        schema_sql = SCHEMA_FILE.read_text(encoding="utf-8")
-        connection.executescript(schema_sql)
+        version = connection.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0]
 
-        # 7. Verify that the required tables exist
-        tables = {
-            row[0]
-            for row in connection.execute(
-                "SELECT name FROM sqlite_master "
-                "WHERE type = 'table' "
-                "AND name NOT LIKE 'sqlite_%'"
+        if version == 0:
+
+            if not SCHEMA_FILE.is_file():
+                raise FileNotFoundError("schema.sql not found")
+
+            print("Creating new database...")
+
+            schema = SCHEMA_FILE.read_text(encoding="utf-8")
+
+            connection.executescript(
+                "BEGIN IMMEDIATE;\n" + schema
             )
-        }
+
+            version = connection.execute(
+                "PRAGMA user_version"
+            ).fetchone()[0]
+
+        elif version in SUPPORTED_VERSIONS:
+
+            print("Existing database detected.")
+            print("Schema will not be overwritten.")
+
+        else:
+            raise RuntimeError(
+                f"Unsupported schema version: {version}"
+            )
+
+        if version not in SUPPORTED_VERSIONS:
+            raise RuntimeError("Invalid schema version")
 
         required_tables = {
             "import_batches",
             "staging_events"
         }
 
-        missing = required_tables - tables
+        if version == 2:
+            required_tables.add("events")
+
+        existing_tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master "
+                "WHERE type = 'table'"
+            )
+        }
+
+        missing = required_tables - existing_tables
 
         if missing:
             raise RuntimeError(
                 f"Missing tables: {sorted(missing)}"
             )
 
-        # 8. Check database settings
-        version = connection.execute(
-            "PRAGMA user_version"
-        ).fetchone()[0]
-
         foreign_keys = connection.execute(
             "PRAGMA foreign_keys"
         ).fetchone()[0]
 
         if foreign_keys != 1:
-            raise RuntimeError("Foreign keys are not enabled")
+            raise RuntimeError("Foreign keys disabled")
 
-        # 9. Display results
+        connection.commit()
+
         print("\n" + "=" * 50)
-        print("DATABASE INITIALIZATION SUMMARY")
+        print("DATABASE VERIFICATION SUMMARY")
         print("=" * 50)
 
         print("Database:", DATABASE_FILE.name)
         print("Schema version:", version)
         print("Foreign keys enabled:", bool(foreign_keys))
 
-        print("\nTABLES CREATED:")
+        print("\nTABLES:")
 
         for table in sorted(required_tables):
             print("-", table)
 
-        print("\nDatabase initialized successfully.")
+        staging_count = connection.execute(
+            "SELECT COUNT(*) FROM staging_events"
+        ).fetchone()[0]
+
+        print("\nStaging events:", staging_count)
+
+        if version == 2:
+
+            events_count = connection.execute(
+                "SELECT COUNT(*) FROM events"
+            ).fetchone()[0]
+
+            print("Final events:", events_count)
+
+        print("Database verification: PASSED")
+
+    except Exception:
+        connection.rollback()
+        raise
 
     finally:
         connection.close()

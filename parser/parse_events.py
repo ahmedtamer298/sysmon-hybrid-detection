@@ -30,23 +30,36 @@ def normalize_timestamp(value):
     return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def parse_event(record):
-    """Convert one raw collector record into normalized fields."""
 
-    # Parse the original XML
+def optional_int(value, field_name, maximum=None):
+
+    if value is None or value in ("", "-"):
+        return None
+
+    number = int(value)
+
+    if number < 0:
+        raise ValueError(f"Invalid {field_name}")
+
+    if maximum is not None and number > maximum:
+        raise ValueError(f"Invalid {field_name}")
+
+    return number
+
+
+def parse_event(record):
+    """Convert one Sysmon record into normalized fields."""
+
     root = ET.fromstring(record["raw_xml"])
 
-    # Read all Sysmon EventData fields
     event_data = {}
 
     for field in root.findall("./e:EventData/e:Data", NS):
+
         name = field.get("Name")
 
         if name:
             event_data[name] = field.text
-
-    # Different event types use different field names.
-    # Event ID 10 uses SourceImage and SourceProcessGUID.
 
     process_guid = (
         event_data.get("ProcessGuid")
@@ -63,37 +76,92 @@ def parse_event(record):
         or event_data.get("SourceProcessId")
     )
 
-    # Build an intermediate normalized event
     normalized = {
+
+        # Core event information
         "event_id": int(record["event_id"]),
         "event_record_id": int(record["event_record_id"]),
+
         "timestamp_utc": normalize_timestamp(
             record["timestamp_utc"]
         ),
+
         "source_computer": record.get("source_computer"),
         "log_channel": record.get("log_channel"),
+        "source_file": record.get("source_file"),
+
+        # Process information
         "process_guid": process_guid,
-        "process_id": int(process_id) if process_id else None,
+
+        "process_id": optional_int(
+            process_id, "process_id"
+        ),
+
         "parent_process_guid": event_data.get(
             "ParentProcessGuid"
         ),
+
+        "parent_image": event_data.get("ParentImage"),
+
         "image": image,
         "command_line": event_data.get("CommandLine"),
+
         "user": (
             event_data.get("User")
             or event_data.get("SourceUser")
         ),
-        "destination_ip": event_data.get("DestinationIp"),
-        "destination_port": event_data.get("DestinationPort"),
-        "target_filename": event_data.get("TargetFilename"),
+
+        # Network information
+        "source_ip": event_data.get("SourceIp"),
+
+        "source_port": optional_int(
+            event_data.get("SourcePort"),
+            "source_port",
+            65535
+        ),
+
+        "destination_ip": event_data.get(
+            "DestinationIp"
+        ),
+
+        "destination_port": optional_int(
+            event_data.get("DestinationPort"),
+            "destination_port",
+            65535
+        ),
+
+        "protocol": event_data.get("Protocol"),
+
+        # File information
+        "target_filename": event_data.get(
+            "TargetFilename"
+        ),
+
+        # Registry information
         "target_object": event_data.get("TargetObject"),
+        "details": event_data.get("Details"),
+
+        # Process access information
+        "target_process_guid": event_data.get(
+            "TargetProcessGUID"
+        ) or event_data.get("TargetProcessGuid"),
+
         "target_image": event_data.get("TargetImage"),
-        "granted_access": event_data.get("GrantedAccess"),
+
+        "granted_access": event_data.get(
+            "GrantedAccess"
+        ),
+
+        # DNS information
         "query_name": event_data.get("QueryName"),
-        "raw_event": event_data
+
+        # Original evidence
+        "raw_event": event_data,
+        "raw_xml": record["raw_xml"]
     }
 
     return normalized
+
 
 
 def main():
@@ -167,7 +235,7 @@ def main():
 
         # Avoid printing the full original EventData
         event.pop("raw_event", None)
-
+        event.pop("raw_xml", None)
         print(f"\nEvent ID {event_id}:")
         print(json.dumps(event, indent=2, ensure_ascii=False))
 

@@ -18,6 +18,11 @@ __pycache__/
 *.sqlite
 *.sqlite3
 
+# SQLite temporary and transaction files
+*-wal
+*-shm
+*-journal
+
 # Logs and exported Sysmon events
 *.log
 *.evtx

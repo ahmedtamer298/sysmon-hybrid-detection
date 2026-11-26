@@ -1,6 +1,6 @@
 # Sysmon Hybrid Detection — Data Contract
 
-**Version:** 0.2 (Reviewed Working Draft)  
+**Version:** 0.3 (Offline Storage Milestone)  
 **Project:** Hybrid Endpoint Threat Detection Using Sysmon and Machine Learning  
 **Scope:** Single Windows VM — Offline-first, Live Mode Planned  
 **Status:** Under Development — Subject to Review and Change
@@ -585,3 +585,125 @@ The following items are **not yet finalized** and must be decided or tested befo
 8. **Versioning:** Update this document, project guide, pipeline, proposal, and tests together whenever an approved design change affects them.
 
 No claim is made here that these items have already been implemented or experimentally validated.
+
+## 8. Offline Storage Implementation Milestone (V0.3)
+
+### 8.1 Implemented Components
+
+- Offline EVTX collection and JSONL export.
+- Sysmon event parsing and normalization.
+- Data integrity validation.
+- SQLite staging and import tracking.
+- SHA256-based duplicate file detection.
+- Persistent endpoint UUID.
+- Laboratory log continuity metadata.
+- Deterministic event UID generation.
+- Database schema migration from version 1 to 2.
+- Verified laboratory event storage.
+- Repeated event insertion protection.
+
+### 8.2 Event Identity Implementation
+
+The implemented candidate identity algorithm is:
+
+event_uid = SHA256(canonical_encode(
+    host_id,
+    log_channel,
+    log_epoch,
+    event_record_id
+))
+
+Canonical encoding uses a compact UTF-8 JSON array.
+
+The host_id is a persistent UUID stored on the
+monitored Windows endpoint.
+
+The log_epoch is currently established manually
+for a verified laboratory log continuity period.
+
+Automatic log reset detection remains pending.
+
+### 8.3 Normalized Schema Extensions
+
+The upgraded parser includes:
+
+- parent_image
+- source_ip
+- source_port
+- destination_ip
+- destination_port
+- protocol
+- details
+- target_process_guid
+- raw_xml
+- source_file
+
+Network ports are normalized as integers or null.
+
+The original EventData is retained as a JSON object.
+The source XML representation is also preserved.
+
+The source_file field is currently available in
+the parser output but is not a dedicated column
+in the events table.
+
+### 8.4 Implemented Database Schema
+
+Current SQLite schema version: 2.
+
+Implemented tables:
+
+- import_batches
+- staging_events
+- events
+
+The events table enforces unique event identities
+and unique combinations of host, channel, epoch
+and record ID.
+
+Original EventData and source XML are retained.
+
+The remaining detection and correlation tables
+will be introduced through future migrations.
+
+### 8.5 Laboratory Validation Results
+
+- Original Sysmon events: 230
+- Successfully parsed events: 230
+- Parsing failures: 0
+- Event identity unit tests: 6 passed
+- Verified reference events: 230
+- Events stored in the events table: 230
+- Repeated file import protection: Passed
+- Repeated event insertion protection: Passed
+- XML comparison against reference export: Passed
+
+These results apply to the current laboratory batch.
+
+### 8.6 Remaining Limitations
+
+- Automatic log continuity and reset detection.
+- General-purpose multi-batch ingestion.
+- Real overlapping EVTX import integration tests.
+- Persistent event-to-import provenance mapping.
+- Live event collection and checkpoints.
+- Large-volume performance and retention testing.
+- Additional parser field coverage.
+- Detection rule and ML storage schemas.
+
+The current promotion script is specific to the
+verified laboratory sample.
+
+The offline storage milestone does not represent
+a completed endpoint threat detection system.
+
+### 8.7 Next Implementation Stage
+
+Rule-Based Threat Detection:
+
+- Define the initial detection rules.
+- Verify required Sysmon telemetry.
+- Design the YAML rule format.
+- Implement the rule evaluation engine.
+- Store rule hits and supporting evidence.
+- Test benign and suspicious activity.

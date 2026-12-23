@@ -64,6 +64,7 @@ def parse_event(record):
     process_guid = (
         event_data.get("ProcessGuid")
         or event_data.get("SourceProcessGUID")
+        or event_data.get("SourceProcessGuid")
     )
 
     image = (
